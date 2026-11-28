@@ -1,103 +1,26 @@
 # Evidence-Gap-Driven Financial QA
 
-> **V3 proposal:** a verifiable financial research runtime with an immutable
-> question contract, typed evidence, deterministic execution, independent
-> verification, localized recovery, and a replayable run ledger.
+Financial question answering with evidence-based retrieval, typed calculation
+verification, and targeted correction. The runtime diagnoses missing evidence,
+repairs supported calculations, and abstains when it cannot verify an answer.
 
-[![V3 verifiable financial research runtime system design](docs/assets/v3-system-design.png)](docs/assets/v3-system-design.png)
+[Paper](https://arxiv.org/abs/2608.26706) ·
+[Quick start](#quick-start) ·
+[Architecture](docs/architecture-v2.md) ·
+[Evaluation](#outputs-and-evaluation) ·
+[Roadmap](#v3-design-proposal)
 
-[Read the v3 design](docs/architecture-v3.md) ·
-[Open the full-resolution diagram](docs/assets/v3-system-design.png) ·
-[Edit the Excalidraw source](docs/assets/v3-system-design.excalidraw)
+## Project status
 
-This repository contains two related systems:
+| System | Status | Scope |
+| --- | --- | --- |
+| `gap_driven_v2` | Implemented; default experimental runtime | Query contracts, evidence-gap retrieval, typed calculation verification, and abstention |
+| `paper_fixed` | Historical paper implementation | Fixed-retry system from *Towards Expert Financial QA via Self-Improving RAG*, AFA Workshop @ ICLR 2026 |
+| v3 | Design proposal | Typed multi-source evidence, structured table/XBRL adapters, and deterministic replay |
 
-1. **`gap_driven_v2` (default):** an experimental financial-QA runtime that
-   compiles a question contract, retrieves only for diagnosed evidence gaps,
-   verifies calculated answers with a typed program, and abstains when the
-   contract cannot be verified.
-2. **`paper_fixed`:** the historical fixed-retry system described in
-   *Towards Expert Financial QA via Self-Improving RAG*, accepted at the AFA
-   Workshop @ ICLR 2026.
-
-Junjie Xiong (Maths + CS Undergraduate at UC Berkeley), Shawheen Ghezavat (MS CS at Cal Poly), Aum Hirpara (MS CS at Hofstra
-University), Sean Wu (CS PhD at Stanford University)
-
-[[Current arXiv paper]](https://arxiv.org/abs/2608.26706) ·
-[[v2 architecture]](docs/architecture-v2.md) ·
-[[v3 system proposal]](docs/architecture-v3.md) ·
-[[data notice]](DATA_NOTICE.md)
-
-> The list above mirrors the original repository/workshop record. arXiv v1
-> currently lists Junjie Xiong, Shawheen Ghezavat, and Aum Hirpara; this
-> implementation work did not alter author metadata.
-
-## What changed in v2
-
-The original controller retried the whole pipeline with a wider `k`, a more
-elaborate prompt, and a lower acceptance threshold. That is useful as a simple
-baseline, but it cannot distinguish a missing source from a bad citation, an
-incorrect formula, or a formatting error.
-
-The default runtime now follows a narrower loop:
-
-```text
-question
-   │
-   ▼
-deterministic query contract ── unresolved constraint ──► abstain
-   │
-   ▼
-retrieval + stable evidence manifest
-   │
-   ├── extraction / qualitative answer ──► quote/numeric attribution gates
-   │
-   └── calculation ──► typed finance program ──► local Decimal executor
-                                                   │
-                          ┌────────────────────────┼─────────────────────┐
-                          ▼                        ▼                     ▼
-                       accept          local recompute/rerender   diagnosed gap
-                                                                        │
-                            reuse evidence ◄── correction policy ──► targeted retrieval
-                                                                        │
-                                                                        ▼
-                                                                     abstain
-```
-
-For a calculated answer, the model may fill source-backed operand values and
-quotes, but it may not choose the formula. The query compiler creates the
-trusted expression tree before generation. The verifier then checks:
-
-- the exact operand IDs and allowlisted expression tree;
-- entity, fiscal period, metric, unit, currency, and scale;
-- exact, line-bounded evidence quotes and locally associated values;
-- deterministic `Decimal` arithmetic, dimensional consistency, and rounding;
-- agreement between execution, the declared result, and the visible answer.
-
-If only the declared or displayed result is wrong, the orchestrator uses the
-executor's canonical answer without another model call. If evidence is missing,
-it retrieves the affected operand need while retaining the existing evidence
-snapshot. Repeated gaps over unchanged evidence terminate in abstention.
-
-This is **self-correcting inference**, not a learned self-improving system. The
-runtime does not update model weights, prompts, or policy parameters from its
-own history.
-
-## Historical paper results
-
-The paper reports **86% oracle-guided accuracy** and a **36.4% Lazarus Rate** on
-the bundled 150-question FinanceBench subset. Interpret those values narrowly:
-
-- the 86% policy Judge could see the gold answer while selecting retries and
-  candidates, so it is a best-of-budget upper bound rather than deployment
-  accuracy;
-- the reported Lazarus Rate is a Judge-scored improvement among selected retry
-  cases, not yet an independently evaluated wrong-to-correct transition rate;
-- a blind Judge pass rate is policy acceptance, not correctness.
-
-No v2 benchmark result is claimed yet. The repository lacks the original SEC
-PDF corpus, frozen Chroma index, API model snapshots, and raw paper runs needed
-for exact replication.
+No v2 benchmark result is claimed yet. The historical paper's **86% accuracy is
+oracle-guided** and is not a deployment-accuracy result. See
+[historical results](#historical-paper-results) for the evaluation scope.
 
 ## Quick start
 
@@ -165,6 +88,107 @@ row index, preserves the requested order, and aborts on empty, duplicate,
 unknown, null, or out-of-range selections. It never silently falls back to the
 full dataset.
 
+## How v2 works
+
+The original controller retried the whole pipeline with a wider `k`, a more
+elaborate prompt, and a lower acceptance threshold. That is useful as a simple
+baseline, but it cannot distinguish a missing source from a bad citation, an
+incorrect formula, or a formatting error.
+
+The default runtime now follows a narrower loop:
+
+```text
+question
+   │
+   ▼
+deterministic query contract ── unresolved constraint ──► abstain
+   │
+   ▼
+retrieval + stable evidence manifest
+   │
+   ├── extraction / qualitative answer ──► quote/numeric attribution gates
+   │
+   └── calculation ──► typed finance program ──► local Decimal executor
+                                                   │
+                          ┌────────────────────────┼─────────────────────┐
+                          ▼                        ▼                     ▼
+                       accept          local recompute/rerender   diagnosed gap
+                                                                        │
+                            reuse evidence ◄── correction policy ──► targeted retrieval
+                                                                        │
+                                                                        ▼
+                                                                     abstain
+```
+
+For a calculated answer, the model may fill source-backed operand values and
+quotes, but it may not choose the formula. The query compiler creates the
+trusted expression tree before generation. The verifier then checks:
+
+- the exact operand IDs and allowlisted expression tree;
+- entity, fiscal period, metric, unit, currency, and scale;
+- exact, line-bounded evidence quotes and locally associated values;
+- deterministic `Decimal` arithmetic, dimensional consistency, and rounding;
+- agreement between execution, the declared result, and the visible answer.
+
+If only the declared or displayed result is wrong, the orchestrator uses the
+executor's canonical answer without another model call. If evidence is missing,
+it retrieves the affected operand need while retaining the existing evidence
+snapshot. Repeated gaps over unchanged evidence terminate in abstention.
+
+This is **self-correcting inference**, not a learned self-improving system. The
+runtime does not update model weights, prompts, or policy parameters from its
+own history.
+
+## Outputs and evaluation
+
+Agentic result rows and decision logs include:
+
+- the compiled query and finance-question contracts;
+- per-attempt evidence manifests, content hashes, source/index/parser/embedding
+  versions when available, and correction actions;
+- parsed finance programs, execution traces, and verification issues;
+- separate policy and post-selection outcome scores;
+- acceptance, abstention, error, latency, per-model token/call, and estimated
+  cost fields;
+- dataset and subset paths, selected-row counts, selected-ID hashes, and input
+  file hashes;
+- local seeds, requested provider seeds, provider/model identifiers, and request
+  metadata;
+- independently computed semantic and numeric outcome metrics.
+
+For repeated runs, aggregation first validates that each run has unique and
+identical question-ID sets, averages observations within each question, and
+bootstraps question clusters. It does not treat repeated API calls as
+independent questions.
+
+Run offline tests with:
+
+```bash
+python -m pytest -q -m "not slow and not api"
+```
+
+For a credible new study, compare v2 against single pass, full restart,
+best-of-N, Judge reranking, and self-refinement under matched token, tool-call,
+dollar, and latency budgets. Report independent correctness, citation
+attribution, calculation validity, issue-detection precision/recall,
+risk–coverage, abstention, and paired uncertainty intervals.
+
+## Historical paper results
+
+The paper reports **86% oracle-guided accuracy** and a **36.4% Lazarus Rate** on
+the bundled 150-question FinanceBench subset. Interpret those values narrowly:
+
+- the 86% policy Judge could see the gold answer while selecting retries and
+  candidates, so it is a best-of-budget upper bound rather than deployment
+  accuracy;
+- the reported Lazarus Rate is a Judge-scored improvement among selected retry
+  cases, not yet an independently evaluated wrong-to-correct transition rate;
+- a blind Judge pass rate is policy acceptance, not correctness.
+
+No v2 benchmark result is claimed yet. The repository lacks the original SEC
+PDF corpus, frozen Chroma index, API model snapshots, and raw paper runs needed
+for exact replication.
+
 ## Reproduce the historical policy configuration
 
 These commands recreate configurations, not the absent frozen artifacts or
@@ -204,40 +228,6 @@ In `paper_fixed`, retrieval follows `k=10 → 20 → 30`, prompt strategies foll
 Standard → Conservative → Detailed, and the threshold decays from 0.5 by 0.1
 per retry to a floor of 0.3. In v2, the threshold remains fixed and controller
 actions depend on structured verifier issues.
-
-## Outputs and evaluation
-
-Agentic result rows and decision logs include:
-
-- the compiled query and finance-question contracts;
-- per-attempt evidence manifests, content hashes, source/index/parser/embedding
-  versions when available, and correction actions;
-- parsed finance programs, execution traces, and verification issues;
-- separate policy and post-selection outcome scores;
-- acceptance, abstention, error, latency, per-model token/call, and estimated
-  cost fields;
-- dataset and subset paths, selected-row counts, selected-ID hashes, and input
-  file hashes;
-- local seeds, requested provider seeds, provider/model identifiers, and request
-  metadata;
-- independently computed semantic and numeric outcome metrics.
-
-For repeated runs, aggregation first validates that each run has unique and
-identical question-ID sets, averages observations within each question, and
-bootstraps question clusters. It does not treat repeated API calls as
-independent questions.
-
-Run offline tests with:
-
-```bash
-python -m pytest -q -m "not slow and not api"
-```
-
-For a credible new study, compare v2 against single pass, full restart,
-best-of-N, Judge reranking, and self-refinement under matched token, tool-call,
-dollar, and latency budgets. Report independent correctness, citation
-attribution, calculation validity, issue-detection precision/recall,
-risk–coverage, abstention, and paired uncertainty intervals.
 
 ## Project structure
 
@@ -286,16 +276,32 @@ tests/                        # offline and adversarial regression suite
 - FrontierFinance-style web, filing, market-data, calculator, and long-document
   tools are a research roadmap, not implemented capabilities in this repo.
 
+
+## V3 design proposal
+
+[![Proposed v3 financial research runtime](docs/assets/v3-system-design.png)](docs/assets/v3-system-design.png)
+
 The proposed v3 architecture adds a typed, multi-source evidence graph,
 structured XBRL/table adapters, as-of-time enforcement, contradiction
-preservation, budget-aware recovery, and deterministic replay. It deliberately
-uses one controller with typed tools rather than a peer-to-peer agent swarm.
-Those components are a staged design, not implemented capabilities or reported
-results.
+preservation, budget-aware recovery, and deterministic replay. It uses one
+controller with typed tools rather than a peer-to-peer agent swarm.
 
-See [docs/architecture-v2.md](docs/architecture-v2.md) for the implemented
-assurance model and [docs/architecture-v3.md](docs/architecture-v3.md) for the
-upgraded system design, contracts, migration gates, and experiment plan.
+These components are a staged design, not implemented capabilities or reported
+results. The [v3 proposal](docs/architecture-v3.md) describes the system contracts,
+migration gates, and experiment plan.
+
+[Full-resolution diagram](docs/assets/v3-system-design.png) ·
+[Editable Excalidraw source](docs/assets/v3-system-design.excalidraw)
+
+## Authors
+
+Junjie Xiong (Maths + CS Undergraduate at UC Berkeley), Shawheen Ghezavat
+(MS CS at Cal Poly), Aum Hirpara (MS CS at Hofstra University), and Sean Wu
+(CS PhD at Stanford University).
+
+This list mirrors the original repository/workshop record. arXiv v1 currently
+lists Junjie Xiong, Shawheen Ghezavat, and Aum Hirpara; the implementation work
+did not alter author metadata.
 
 ## Data, license, and citation
 
@@ -311,3 +317,4 @@ separately under CC BY-NC 4.0; see [DATA_NOTICE.md](DATA_NOTICE.md).
   url={https://github.com/JunjieAraoXiong/self-improving-rag}
 }
 ```
+
